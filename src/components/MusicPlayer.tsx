@@ -2,11 +2,10 @@
 import { Music2, Pause, RotateCw } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 
-// "Can't Help Falling in Love" (Kina Grannis, Crazy Rich Asians): the closing chorus
-// ("Like a river flows… / Take my hand…"), looped. Served from our own origin so play() runs
+// "I Do" (911, Lo-Fi cover), looped. Served from our own origin so play() runs
 // on the page itself: iOS / Zalo only honour a play() made directly inside the guest's touch
 // handler, which a cross-origin player (e.g. a Spotify iframe) cannot get.
-const SONG_SRC = "/audio/cant-help-falling-in-love-chorus.mp3";
+const SONG_SRC = "/audio/i-do-911-lofi-cover.mp3";
 
 // Browsers block audible autoplay until the first interaction, so retry on every early input
 // event (finger down, finger up, click, key) until the audio actually starts.
