@@ -46,7 +46,7 @@ interface GuestbookItem {
   created_at: string;
 }
 
-const DEFAULT_PIN = "0612"; // Ngày cưới 06/12
+const ADMIN_PIN = "1112"; // ngày tiệc 11/12
 
 function AdminPage() {
   const [pin, setPin] = useState("");
@@ -71,7 +71,7 @@ function AdminPage() {
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
-    if (pin.trim() === DEFAULT_PIN || pin.trim() === "1511" || pin.trim() === "2026" || pin.trim() === "123456") {
+    if (pin.trim() === ADMIN_PIN) {
       setIsAuthenticated(true);
       sessionStorage.setItem("wedding_admin_auth", "true");
       setPinError(false);
@@ -334,12 +334,12 @@ function AdminPage() {
                   setPin(e.target.value);
                   setPinError(false);
                 }}
-                placeholder="Nhập mã PIN (mặc định: 1511)"
+                placeholder="Nhập mã PIN"
                 className="w-full rounded-md border border-eucalyptus/80 bg-cream px-4 py-2.5 text-center text-sm font-medium tracking-widest text-ink focus:border-olive focus:outline-none focus:ring-1 focus:ring-olive"
               />
               {pinError && (
                 <p className="mt-2 text-xs text-red-600">
-                  Mã PIN chưa chính xác (Gợi ý: 1511)
+                  Mã PIN chưa chính xác
                 </p>
               )}
             </div>
