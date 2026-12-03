@@ -16,6 +16,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { wedding, monogram } from "@/config/wedding";
 import { cn } from "@/lib/utils";
+import { mergeRsvpNotes, type Wish } from "@/lib/wishes";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
@@ -38,13 +39,16 @@ interface RsvpItem {
   created_at: string;
 }
 
-interface GuestbookItem {
-  id: string;
-  name: string;
-  message: string;
-  side: string;
-  created_at: string;
-}
+const sideLabel = (side: string) =>
+  side === "bride"
+    ? `Nhà gái (${wedding.couple.bride.shortName})`
+    : side === "groom"
+      ? `Nhà trai (${wedding.couple.groom.shortName})`
+      : "Cả hai";
+
+/** Guests type their own names and wishes: keep them as text inside the exported HTML. */
+const escapeHtml = (text: string) =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 const ADMIN_PIN = "1112"; // ngày tiệc 11/12
 
@@ -54,7 +58,7 @@ function AdminPage() {
   const [pinError, setPinError] = useState(false);
 
   const [rsvps, setRsvps] = useState<RsvpItem[]>([]);
-  const [guestbook, setGuestbook] = useState<GuestbookItem[]>([]);
+  const [guestbook, setGuestbook] = useState<Wish[]>([]);
   const [loading, setLoading] = useState(false);
 
   const [activeTab, setActiveTab] = useState<"rsvp" | "guestbook">("rsvp");
@@ -103,7 +107,7 @@ function AdminPage() {
         .order("created_at", { ascending: false });
 
       if (!gbError && gbData) {
-        setGuestbook(gbData as GuestbookItem[]);
+        setGuestbook(gbData as Wish[]);
       }
     } catch (err) {
       console.error("Error loading admin data:", err);
@@ -151,6 +155,9 @@ function AdminPage() {
     };
   }, [rsvps]);
 
+  // Same list the guests see on the invitation
+  const wishes = useMemo(() => mergeRsvpNotes(guestbook, rsvps), [guestbook, rsvps]);
+
   // Filtered RSVPs
   const filteredRsvps = useMemo(() => {
     return rsvps.filter((item) => {
@@ -177,22 +184,34 @@ function AdminPage() {
             : `<td style="border:1px solid #C5CFBF; background-color:#FFEBEE; color:#C62828; text-align:center; vertical-align:middle;">Vắng mặt</td>`;
 
         const guestCountText = r.attendance === "yes" ? `${r.guest_count} người` : "-";
-        const sideText =
-          r.side === "bride"
-            ? `Nhà gái (${wedding.couple.bride.shortName})`
-            : r.side === "groom"
-              ? `Nhà trai (${wedding.couple.groom.shortName})`
-              : "Cả hai";
+        const sideText = sideLabel(r.side);
 
         return `
           <tr>
             <td style="border:1px solid #C5CFBF; background-color:${rowBg}; text-align:center; vertical-align:middle; height:30px;">${i + 1}</td>
-            <td style="border:1px solid #C5CFBF; background-color:${rowBg}; font-weight:bold; color:#4A5240; vertical-align:middle; padding-left:10px;">${r.name}</td>
+            <td style="border:1px solid #C5CFBF; background-color:${rowBg}; font-weight:bold; color:#4A5240; vertical-align:middle; padding-left:10px;">${escapeHtml(r.name)}</td>
             ${statusBadge}
             <td style="border:1px solid #C5CFBF; background-color:${rowBg}; text-align:center; font-weight:bold; color:#6B7355; vertical-align:middle;">${guestCountText}</td>
             <td style="border:1px solid #C5CFBF; background-color:${rowBg}; text-align:center; vertical-align:middle;">${sideText}</td>
-            <td style="border:1px solid #C5CFBF; background-color:${rowBg}; vertical-align:middle; padding-left:10px; color:#444444;">${r.note || ""}</td>
             <td style="border:1px solid #C5CFBF; background-color:${rowBg}; text-align:center; vertical-align:middle; font-size:9pt; color:#666666;">${new Date(r.created_at).toLocaleString("vi-VN")}</td>
+          </tr>
+        `;
+      })
+      .join("");
+
+    const wishRowsHtml = wishes
+      .map((w, i) => {
+        const cell = `border:1px solid #C5CFBF; background-color:${i % 2 === 0 ? "#FAF7F0" : "#FFFFFF"}; vertical-align:middle;`;
+        // Excel doesn't grow rows to fit merged cells, so size each row by its text.
+        const lines = w.message
+          .split("\n")
+          .reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / 50)), 0);
+        return `
+          <tr style="height:${Math.max(44, lines * 20 + 10)}px;">
+            <td style="${cell} text-align:center;">${i + 1}</td>
+            <td style="${cell} font-weight:bold; color:#4A5240; padding-left:10px; white-space:normal;">${escapeHtml(w.name)}<br style="mso-data-placement:same-cell;" /><span style="font-weight:normal; font-size:9pt; color:#666666;">${sideLabel(w.side)}</span></td>
+            <td colspan="3" style="${cell} padding-left:10px; color:#444444; white-space:normal;">${escapeHtml(w.message).replace(/\n/g, '<br style="mso-data-placement:same-cell;" />')}</td>
+            <td style="${cell} text-align:center; font-size:9pt; color:#666666;">${new Date(w.created_at).toLocaleString("vi-VN")}</td>
           </tr>
         `;
       })
@@ -229,33 +248,32 @@ function AdminPage() {
             <col width="140" />
             <col width="110" />
             <col width="170" />
-            <col width="300" />
             <col width="170" />
           </colgroup>
 
           <!-- Khoảng cách đầu trang -->
-          <tr style="height:16px;"><td colspan="7" style="border:none;"></td></tr>
+          <tr style="height:16px;"><td colspan="6" style="border:none;"></td></tr>
 
           <!-- Banner Tiêu Đề Chính -->
           <tr>
-            <td colspan="7" align="center" style="background-color:#6B7355; color:#FFFFFF; font-size:16pt; font-weight:bold; text-align:center; height:54px; vertical-align:middle; border:1px solid #4A5240;">
+            <td colspan="6" align="center" style="background-color:#6B7355; color:#FFFFFF; font-size:16pt; font-weight:bold; text-align:center; height:54px; vertical-align:middle; border:1px solid #4A5240;">
               DANH SÁCH KHÁCH MỜI XÁC NHẬN THAM DỰ ĐÁM CƯỚI
             </td>
           </tr>
           
           <!-- Thông tin Cô dâu & Chú rể -->
           <tr>
-            <td colspan="7" align="center" style="background-color:#F1EBE0; color:#4A5240; font-size:11pt; font-style:italic; text-align:center; height:34px; vertical-align:middle; border:1px solid #C5CFBF;">
+            <td colspan="6" align="center" style="background-color:#F1EBE0; color:#4A5240; font-size:11pt; font-style:italic; text-align:center; height:34px; vertical-align:middle; border:1px solid #C5CFBF;">
               Chú rể: <b>${wedding.couple.groom.name}</b> &amp; Cô dâu: <b>${wedding.couple.bride.name}</b> — Ngày cưới: <b>11/12/2026</b>
             </td>
           </tr>
 
           <!-- Khoảng cách giữa tiêu đề và thống kê -->
-          <tr style="height:14px;"><td colspan="7" style="border:none;"></td></tr>
+          <tr style="height:14px;"><td colspan="6" style="border:none;"></td></tr>
 
           <!-- Khối Thống Kê Tổng Quan -->
           <tr>
-            <td colspan="7" align="center" style="background-color:#FAF7F0; color:#2E332B; font-size:10.5pt; height:38px; vertical-align:middle; text-align:center; border:1px solid #C5CFBF;">
+            <td colspan="6" align="center" style="background-color:#FAF7F0; color:#2E332B; font-size:10.5pt; height:38px; vertical-align:middle; text-align:center; border:1px solid #C5CFBF;">
               📊 <b>Tổng khách sẽ tham dự:</b> <span style="color:#2E7D32; font-size:11pt; font-weight:bold;">${stats.totalGuestsAttending} người</span> (~${Math.ceil(stats.totalGuestsAttending / 10)} bàn) &nbsp;|&nbsp; 
               🌸 <b>Nhà gái:</b> ${stats.brideSideGuests} &nbsp;|&nbsp; 
               🌿 <b>Nhà trai:</b> ${stats.groomSideGuests} &nbsp;|&nbsp; 
@@ -265,7 +283,7 @@ function AdminPage() {
           </tr>
 
           <!-- Khoảng cách giữa thống kê và bảng -->
-          <tr style="height:18px;"><td colspan="7" style="border:none;"></td></tr>
+          <tr style="height:18px;"><td colspan="6" style="border:none;"></td></tr>
 
           <!-- Header Cột Bảng (Gán màu trực tiếp cho từng ô th) -->
           <tr>
@@ -274,7 +292,6 @@ function AdminPage() {
             <th style="background-color:#6B7355; color:#FFFFFF; border:1px solid #4A5240; width:140px; height:38px; text-align:center; vertical-align:middle; font-weight:bold; font-size:10.5pt;">TRẠNG THÁI</th>
             <th style="background-color:#6B7355; color:#FFFFFF; border:1px solid #4A5240; width:110px; height:38px; text-align:center; vertical-align:middle; font-weight:bold; font-size:10.5pt;">SỐ NGƯỜI</th>
             <th style="background-color:#6B7355; color:#FFFFFF; border:1px solid #4A5240; width:170px; height:38px; text-align:center; vertical-align:middle; font-weight:bold; font-size:10.5pt;">KHÁCH CỦA BÊN</th>
-            <th style="background-color:#6B7355; color:#FFFFFF; border:1px solid #4A5240; width:300px; height:38px; text-align:center; vertical-align:middle; font-weight:bold; font-size:10.5pt;">LỜI NHẮN / GHI CHÚ</th>
             <th style="background-color:#6B7355; color:#FFFFFF; border:1px solid #4A5240; width:170px; height:38px; text-align:center; vertical-align:middle; font-weight:bold; font-size:10.5pt;">THỜI GIAN GỬI</th>
           </tr>
 
@@ -289,10 +306,25 @@ function AdminPage() {
             <td style="background-color:#DCE3D6; border:1px solid #A8B5A0; text-align:center; vertical-align:middle; color:#2E7D32; font-size:12pt; font-weight:bold;">
               ${totalAttending} người
             </td>
-            <td colspan="3" style="background-color:#DCE3D6; border:1px solid #A8B5A0; vertical-align:middle; font-size:9.5pt; color:#6E7268; padding-left:10px;">
+            <td colspan="2" style="background-color:#DCE3D6; border:1px solid #A8B5A0; vertical-align:middle; font-size:9.5pt; color:#6E7268; padding-left:10px;">
               (Đã lọc theo ${filteredRsvps.length} lượt phản hồi)
             </td>
           </tr>
+
+          <!-- Bảng lời chúc -->
+          <tr style="height:24px;"><td colspan="6" style="border:none;"></td></tr>
+          <tr>
+            <td colspan="6" align="center" style="background-color:#6B7355; color:#FFFFFF; font-size:14pt; font-weight:bold; text-align:center; height:46px; vertical-align:middle; border:1px solid #4A5240;">
+              SỔ LƯU BÚT — ${wishes.length} LỜI CHÚC
+            </td>
+          </tr>
+          <tr>
+            <th style="background-color:#6B7355; color:#FFFFFF; border:1px solid #4A5240; height:38px; text-align:center; vertical-align:middle; font-weight:bold; font-size:10.5pt;">STT</th>
+            <th style="background-color:#6B7355; color:#FFFFFF; border:1px solid #4A5240; height:38px; text-align:center; vertical-align:middle; font-weight:bold; font-size:10.5pt;">NGƯỜI GỬI</th>
+            <th colspan="3" style="background-color:#6B7355; color:#FFFFFF; border:1px solid #4A5240; height:38px; text-align:center; vertical-align:middle; font-weight:bold; font-size:10.5pt;">LỜI CHÚC</th>
+            <th style="background-color:#6B7355; color:#FFFFFF; border:1px solid #4A5240; height:38px; text-align:center; vertical-align:middle; font-weight:bold; font-size:10.5pt;">THỜI GIAN GỬI</th>
+          </tr>
+          ${wishRowsHtml}
         </table>
       </body>
       </html>
@@ -485,7 +517,7 @@ function AdminPage() {
                 : "text-ink-muted hover:text-olive-deep",
             )}
           >
-            Sổ lưu bút ({guestbook.length})
+            Sổ lưu bút ({wishes.length})
           </button>
         </div>
 
@@ -543,7 +575,6 @@ function AdminPage() {
                       <th className="px-4 py-3 font-medium">Trạng thái</th>
                       <th className="px-4 py-3 font-medium">Số người</th>
                       <th className="px-4 py-3 font-medium">Phía</th>
-                      <th className="px-4 py-3 font-medium">Lời nhắn</th>
                       <th className="px-4 py-3 font-medium">Thời gian</th>
                     </tr>
                   </thead>
@@ -553,7 +584,7 @@ function AdminPage() {
                         <td className="px-4 py-3.5 font-medium text-olive-deep text-sm">
                           {item.name}
                         </td>
-                        <td className="px-4 py-3.5">
+                        <td className="px-4 py-3.5 whitespace-nowrap">
                           {item.attendance === "yes" ? (
                             <span className="inline-flex items-center gap-1 rounded-full bg-olive/15 px-2.5 py-0.5 font-medium text-olive-deep">
                               <CheckCircle2 className="size-3 text-olive" />
@@ -566,7 +597,7 @@ function AdminPage() {
                             </span>
                           )}
                         </td>
-                        <td className="px-4 py-3.5 font-medium">
+                        <td className="px-4 py-3.5 font-medium whitespace-nowrap">
                           {item.attendance === "yes" ? (
                             <span className="rounded-md bg-sage-mist px-2 py-0.5 font-semibold text-olive-deep">
                               {item.guest_count} người
@@ -575,19 +606,10 @@ function AdminPage() {
                             "-"
                           )}
                         </td>
-                        <td className="px-4 py-3.5">
-                          <span className="text-xs text-ink-muted">
-                            {item.side === "bride"
-                              ? `Nhà gái (${wedding.couple.bride.shortName})`
-                              : item.side === "groom"
-                                ? `Nhà trai (${wedding.couple.groom.shortName})`
-                                : "Cả hai"}
-                          </span>
+                        <td className="px-4 py-3.5 whitespace-nowrap">
+                          <span className="text-xs text-ink-muted">{sideLabel(item.side)}</span>
                         </td>
-                        <td className="px-4 py-3.5 max-w-xs text-ink-muted truncate" title={item.note || ""}>
-                          {item.note || <span className="italic opacity-40">Không có</span>}
-                        </td>
-                        <td className="px-4 py-3.5 text-ink-muted text-[0.6875rem]">
+                        <td className="px-4 py-3.5 text-ink-muted text-[0.6875rem] whitespace-nowrap">
                           {new Date(item.created_at).toLocaleString("vi-VN", {
                             hour: "2-digit",
                             minute: "2-digit",
@@ -608,13 +630,13 @@ function AdminPage() {
         {/* Guestbook Tab Content */}
         {activeTab === "guestbook" && (
           <div className="mt-6 space-y-4">
-            {guestbook.length === 0 ? (
+            {wishes.length === 0 ? (
               <div className="rounded-xl border border-dashed border-eucalyptus/70 bg-cream-deep/40 py-12 text-center text-sm text-ink-muted">
                 Chưa có lời chúc nào trong sổ lưu bút.
               </div>
             ) : (
               <div className="grid gap-4 sm:grid-cols-2">
-                {guestbook.map((item) => (
+                {wishes.map((item) => (
                   <div
                     key={item.id}
                     className="flex flex-col justify-between rounded-xl border border-eucalyptus/60 bg-cream-deep p-5 shadow-2xs"

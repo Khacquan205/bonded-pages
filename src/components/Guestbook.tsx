@@ -7,19 +7,12 @@ import { wedding } from "@/config/wedding";
 import { onRsvpConfirmed, type RsvpConfirmedDetail } from "@/lib/rsvp-event";
 import { glideTo } from "@/lib/smooth-scroll";
 import { cn } from "@/lib/utils";
+import { mergeRsvpNotes, type Wish } from "@/lib/wishes";
 import { Reveal } from "./Reveal";
 import { SectionHeading } from "./SectionHeading";
 import { ZaloButton } from "./ZaloButton";
 
 type SideType = "bride" | "groom" | "both";
-
-interface MessageItem {
-  id: string;
-  name: string;
-  message: string;
-  side: SideType | string;
-  created_at: string;
-}
 
 const COOLDOWN_KEY = "wedding_guestbook_cooldown";
 const COOLDOWN_SECONDS = 60;
@@ -30,36 +23,9 @@ const MAX_CLOSE_WAIT_MS = 900;
 // Time for the phone keyboard to slide away after sending a wish.
 const KEYBOARD_CLOSE_MS = 350;
 
-/** "NGUYỄN  Hồng Long" -> "nguyen hong long", so one guest typed two ways still matches. */
-const nameKey = (name: string) =>
-  name
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/đ/gi, "d")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
-
-/**
- * Adds the wishes guests left in the RSVP form (it used to have a note field) to the guestbook.
- * A guest who already wrote in the guestbook, or sent the form twice, is only shown once.
- */
-function mergeRsvpNotes(messages: MessageItem[], notes: MessageItem[]) {
-  const seen = new Set(messages.map((m) => nameKey(m.name)));
-  const extra = notes.filter((n) => {
-    const key = nameKey(n.name);
-    if (!n.message.trim() || seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-  return [...messages, ...extra].sort(
-    (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
-  );
-}
-
 export function Guestbook() {
   const { lang } = useLanguage();
-  const [messages, setMessages] = useState<MessageItem[]>([]);
+  const [messages, setMessages] = useState<Wish[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [visibleCount, setVisibleCount] = useState(6);
@@ -135,14 +101,7 @@ export function Guestbook() {
         if (rsvps.error) {
           console.error("Error fetching RSVP notes:", rsvps.error);
         }
-        const notes = (rsvps.data ?? []).map((r) => ({
-          id: `rsvp-${r.id}`,
-          name: r.name,
-          message: r.note ?? "",
-          side: r.side,
-          created_at: r.created_at,
-        }));
-        setMessages(mergeRsvpNotes((guestbook.data ?? []) as MessageItem[], notes));
+        setMessages(mergeRsvpNotes(guestbook.data ?? [], rsvps.data ?? []));
       } catch (err) {
         console.error("Error fetching guestbook:", err);
       } finally {
@@ -213,8 +172,8 @@ export function Guestbook() {
         );
       } else {
         // Optimistic UI prepend
-        const insertedItem: MessageItem = data
-          ? (data as MessageItem)
+        const insertedItem: Wish = data
+          ? (data as Wish)
           : {
               id: Date.now().toString(),
               name: trimmedName,
