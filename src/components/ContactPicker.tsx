@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { CheckCircle2, Heart, Users, User, Send, MessageCircle, Minus, Plus } from "lucide-react";
+import { CheckCircle2, Send, Minus, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
@@ -7,20 +7,19 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useLanguage } from "@/context/LanguageContext";
 import { wedding } from "@/config/wedding";
 import { cn } from "@/lib/utils";
+import { announceRsvpConfirmed, type RsvpConfirmedDetail } from "@/lib/rsvp-event";
 import { submitRsvp } from "@/services/rsvp.server";
-import { ZaloButton } from "./ZaloButton";
 
-type AttendanceType = "yes" | "no";
-type SideType = "both" | "bride" | "groom";
+type AttendanceType = RsvpConfirmedDetail["attendance"];
+type SideType = RsvpConfirmedDetail["side"];
 
-function RsvpForm({ onSuccess }: { onSuccess: (name: string, attendance: AttendanceType, guestCount: number, side: SideType) => void }) {
+function RsvpForm({ onSuccess }: { onSuccess: (detail: RsvpConfirmedDetail) => void }) {
   const { lang } = useLanguage();
   const [name, setName] = useState("");
   const [attendance, setAttendance] = useState<AttendanceType>("yes");
   const [guestCount, setGuestCount] = useState<number>(1);
   const [isCustomCount, setIsCustomCount] = useState<boolean>(false);
   const [side, setSide] = useState<SideType>("both");
-  const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -47,8 +46,8 @@ function RsvpForm({ onSuccess }: { onSuccess: (name: string, attendance: Attenda
           : "regretfully cannot attend but wish you lifetime happiness";
     const messageContent =
       lang === "vi"
-        ? `Xin chào, tôi là ${trimmedName}, tôi ${attendanceText} vào ngày 11.12! ${note ? `Lời nhắn: "${note.trim()}"` : ""}`
-        : `Hello, I am ${trimmedName}, I ${attendanceText} on Dec 11th! ${note ? `Note: "${note.trim()}"` : ""}`;
+        ? `Xin chào, tôi là ${trimmedName}, tôi ${attendanceText} vào ngày 11.12!`
+        : `Hello, I am ${trimmedName}, I ${attendanceText} on Dec 11th!`;
     navigator.clipboard?.writeText(messageContent).catch((clipErr) => {
       console.warn("Clipboard write error:", clipErr);
     });
@@ -62,7 +61,6 @@ function RsvpForm({ onSuccess }: { onSuccess: (name: string, attendance: Attenda
           attendance,
           guestCount: finalGuestCount,
           side,
-          note: note.trim() || null,
         },
       });
 
@@ -76,7 +74,7 @@ function RsvpForm({ onSuccess }: { onSuccess: (name: string, attendance: Attenda
           : "Your attendance confirmation has been recorded!",
       );
 
-      onSuccess(trimmedName, attendance, finalGuestCount, side);
+      onSuccess({ name: trimmedName, attendance, side });
     } catch (err) {
       console.error("RSVP submit error:", err);
       toast.success(
@@ -84,7 +82,7 @@ function RsvpForm({ onSuccess }: { onSuccess: (name: string, attendance: Attenda
           ? "Đã ghi nhận thông tin tham dự của bạn!"
           : "Recorded your attendance!",
       );
-      onSuccess(trimmedName, attendance, finalGuestCount, side);
+      onSuccess({ name: trimmedName, attendance, side });
     } finally {
       setSubmitting(false);
     }
@@ -271,21 +269,6 @@ function RsvpForm({ onSuccess }: { onSuccess: (name: string, attendance: Attenda
         </div>
       </div>
 
-      {/* Lời nhắn / ghi chú */}
-      <div>
-        <label className="block text-xs uppercase tracking-[0.14em] text-ink-muted">
-          {lang === "vi" ? "Lời nhắn cho cô dâu chú rể (tùy chọn)" : "Note for the couple (optional)"}
-        </label>
-        <input
-          type="text"
-          maxLength={150}
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          placeholder={lang === "vi" ? "Nhập lời chúc hoặc lưu ý..." : "Any wishes or note..."}
-          className="mt-1.5 w-full rounded-md border border-[#2d081d]/25 bg-white px-3.5 py-2 text-base text-ink placeholder:text-ink-muted/50 sm:text-sm focus:border-[#451020] focus:outline-none focus:ring-1 focus:ring-[#451020]"
-        />
-      </div>
-
       {/* Submit Button */}
       <div className="pt-2">
         <button
@@ -306,60 +289,6 @@ function RsvpForm({ onSuccess }: { onSuccess: (name: string, attendance: Attenda
         </button>
       </div>
     </form>
-  );
-}
-
-function SuccessView({
-  guestName,
-  attendance,
-  onReset,
-}: {
-  guestName: string;
-  attendance: AttendanceType;
-  onReset: () => void;
-}) {
-  const { lang } = useLanguage();
-
-  return (
-    <div className="space-y-5 px-6 pb-8 pt-4 text-center">
-      <div className="mx-auto flex size-14 items-center justify-center rounded-full bg-[#451020]/10 text-[#451020]">
-        <Heart className="size-7 fill-[#451020] text-[#451020]" />
-      </div>
-
-      <div>
-        <p className="font-serif text-2xl text-[#2d081d] font-light">
-          {lang === "vi" ? `Cảm ơn bạn ${guestName}!` : `Thank you ${guestName}!`}
-        </p>
-        <p className="mt-2 text-sm text-ink-muted leading-relaxed">
-          {attendance === "yes"
-            ? lang === "vi"
-              ? "Gia đình đã ghi nhận xác nhận tham dự của bạn. Đã tự động sao chép tin nhắn, bạn có thể bấm gửi thêm tin nhắn Zalo bên dưới!"
-              : "We have recorded your attendance. You can also send a direct Zalo message below!"
-            : lang === "vi"
-              ? "Cảm ơn bạn đã phản hồi. Rất tiếc vì bạn không thể đến nhưng gia đình rất trân quý tình cảm của bạn!"
-              : "Thank you for letting us know. We appreciate your warm thoughts!"}
-        </p>
-      </div>
-
-      {/* Zalo Direct Buttons */}
-      <div className="rounded-lg border border-[#2d081d]/15 bg-[#faf7f2] p-4 space-y-3">
-        <p className="text-xs uppercase tracking-[0.14em] text-[#451020] font-medium">
-          {lang === "vi" ? "Nhắn tin trực tiếp qua Zalo" : "Message on Zalo"}
-        </p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <ZaloButton person="groomMother" className="w-full px-4 sm:py-2.5" />
-          <ZaloButton person="brideMother" className="w-full px-4 sm:py-2.5" />
-        </div>
-      </div>
-
-      <button
-        type="button"
-        onClick={onReset}
-        className="text-xs text-ink-muted underline underline-offset-4 hover:text-[#451020] transition-colors"
-      >
-        {lang === "vi" ? "Chỉnh sửa lại thông tin" : "Edit my response"}
-      </button>
-    </div>
   );
 }
 
@@ -442,17 +371,20 @@ export function ContactPicker({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const sheetScrollRef = useRef<HTMLDivElement>(null);
   const sheetStyle = useKeyboardAwareSheet(isMobile && open, sheetScrollRef);
-  const [submittedData, setSubmittedData] = useState<{
-    name: string;
-    attendance: AttendanceType;
-  } | null>(null);
+  const confirmed = useRef(false);
 
-  const handleSuccess = (name: string, attendance: AttendanceType) => {
-    setSubmittedData({ name, attendance });
+  // Close the form; the guestbook then scrolls itself into view and thanks the guest.
+  const handleSuccess = (detail: RsvpConfirmedDetail) => {
+    confirmed.current = true;
+    setOpen(false);
+    announceRsvpConfirmed(detail);
   };
 
-  const handleReset = () => {
-    setSubmittedData(null);
+  // Closing normally hands focus back to the button that opened the form, which would drag
+  // the page away from the guestbook.
+  const handleCloseAutoFocus = (event: Event) => {
+    if (confirmed.current) event.preventDefault();
+    confirmed.current = false;
   };
 
   const title = lang === "vi" ? "Xác nhận tham dự" : "Confirm your attendance";
@@ -470,18 +402,8 @@ export function ContactPicker({ children }: { children: ReactNode }) {
 
   const content = (
     <>
-      {!submittedData ? (
-        <>
-          {header}
-          <RsvpForm onSuccess={handleSuccess} />
-        </>
-      ) : (
-        <SuccessView
-          guestName={submittedData.name}
-          attendance={submittedData.attendance}
-          onReset={handleReset}
-        />
-      )}
+      {header}
+      <RsvpForm onSuccess={handleSuccess} />
     </>
   );
 
@@ -489,13 +411,14 @@ export function ContactPicker({ children }: { children: ReactNode }) {
     return (
       <Drawer
         open={open}
-        onOpenChange={(v) => { setOpen(v); if (!v) setSubmittedData(null); }}
+        onOpenChange={setOpen}
         // vaul's own keyboard handling misplaces the sheet on iOS / Zalo; useKeyboardAwareSheet does it.
         repositionInputs={false}
       >
         <DrawerTrigger asChild>{children}</DrawerTrigger>
         <DrawerContent
           style={sheetStyle}
+          onCloseAutoFocus={handleCloseAutoFocus}
           className="max-h-[90svh] border-[#2d081d]/20 bg-[#faf7f2]"
         >
           <DrawerTitle className="sr-only">{title}</DrawerTitle>
@@ -511,9 +434,12 @@ export function ContactPicker({ children }: { children: ReactNode }) {
   }
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) setSubmittedData(null); }}>
+    <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{children}</DialogTrigger>
-      <DialogContent className="max-w-md gap-0 rounded-xl border-[#2d081d]/20 bg-[#faf7f2] p-0 shadow-xl">
+      <DialogContent
+        onCloseAutoFocus={handleCloseAutoFocus}
+        className="max-w-md gap-0 rounded-xl border-[#2d081d]/20 bg-[#faf7f2] p-0 shadow-xl"
+      >
         <DialogTitle className="sr-only">{title}</DialogTitle>
         <DialogDescription className="sr-only">{desc}</DialogDescription>
         {content}

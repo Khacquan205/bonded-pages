@@ -1,21 +1,28 @@
+import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useLanguage } from "@/context/LanguageContext";
 import { useRsvpButton } from "@/context/RsvpButtonContext";
+import { onRsvpConfirmed } from "@/lib/rsvp-event";
 import { ContactPicker } from "./ContactPicker";
 
 export function StickyRsvpButton() {
   const { lang } = useLanguage();
   const { isSticky } = useRsvpButton();
+  // Once the guest has confirmed it is no longer needed, and it would cover the guestbook's
+  // send button. The hero and menu buttons still open the form.
+  const [confirmed, setConfirmed] = useState(false);
+  useEffect(() => onRsvpConfirmed(() => setConfirmed(true)), []);
+  const visible = isSticky && !confirmed;
 
   // Stays mounted and only toggles opacity/transform: mounting a fixed element or
   // animating its layout mid-scroll makes it jump or vanish in iOS / Zalo webviews.
   return (
     <div
-      aria-hidden={!isSticky}
-      inert={!isSticky}
+      aria-hidden={!visible}
+      inert={!visible}
       className={cn(
         "fixed inset-x-0 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-40 mx-auto w-fit transition-[opacity,translate] duration-300 ease-out will-change-transform",
-        isSticky ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-4 opacity-0",
+        visible ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-4 opacity-0",
       )}
     >
       <ContactPicker>

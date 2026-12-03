@@ -1,12 +1,14 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Send, Heart } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useLanguage } from "@/context/LanguageContext";
 import { wedding } from "@/config/wedding";
+import { onRsvpConfirmed, type RsvpConfirmedDetail } from "@/lib/rsvp-event";
 import { cn } from "@/lib/utils";
 import { Reveal } from "./Reveal";
 import { SectionHeading } from "./SectionHeading";
+import { ZaloButton } from "./ZaloButton";
 
 type SideType = "bride" | "groom" | "both";
 
@@ -21,6 +23,10 @@ interface MessageItem {
 const COOLDOWN_KEY = "wedding_guestbook_cooldown";
 const COOLDOWN_SECONDS = 60;
 
+// Wait until the RSVP form has fully closed: on iOS the sheet puts the page back where it was
+// while closing, which would cancel an earlier scroll.
+const RSVP_CLOSE_MS = 650;
+
 export function Guestbook() {
   const { lang } = useLanguage();
   const [messages, setMessages] = useState<MessageItem[]>([]);
@@ -33,6 +39,30 @@ export function Guestbook() {
   const [side, setSide] = useState<SideType>("both");
   const [message, setMessage] = useState("");
   const [honeypot, setHoneypot] = useState("");
+
+  // Guest who has just confirmed attendance on this visit
+  const [confirmedGuest, setConfirmedGuest] = useState<RsvpConfirmedDetail | null>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const thanks = useRef<HTMLDivElement>(null);
+
+  // After the RSVP form: fill in what the guest already told us and bring them here.
+  useEffect(() => {
+    let timer = 0;
+    const unsubscribe = onRsvpConfirmed((detail) => {
+      setConfirmedGuest(detail);
+      setName(detail.name);
+      setSide(detail.side);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        thanks.current?.focus({ preventScroll: true });
+        content.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, RSVP_CLOSE_MS);
+    });
+    return () => {
+      window.clearTimeout(timer);
+      unsubscribe();
+    };
+  }, []);
 
   // Fetch messages from Supabase
   useEffect(() => {
@@ -160,7 +190,7 @@ export function Guestbook() {
 
   return (
     <section id="guestbook" className="bg-cream px-6 py-20 sm:py-28 scroll-mt-16">
-      <div className="mx-auto max-w-4xl">
+      <div ref={content} className="mx-auto max-w-4xl scroll-mt-6">
         <SectionHeading
           title={lang === "vi" ? "Sổ lưu bút chúc phúc" : "Words of Love"}
           desc={
@@ -169,6 +199,25 @@ export function Guestbook() {
               : "Send your warm blessings and best wishes to the bride and groom."
           }
         />
+
+        {confirmedGuest && (
+          <div ref={thanks} tabIndex={-1} className="mt-8 text-center outline-none">
+            <p className="font-serif text-xl text-[#451020] sm:text-2xl">
+              {lang === "vi"
+                ? `Cảm ơn ${confirmedGuest.name} đã xác nhận!`
+                : `Thank you for your reply, ${confirmedGuest.name}!`}
+            </p>
+            <p className="mt-2 text-sm leading-relaxed text-ink-muted">
+              {confirmedGuest.attendance === "yes"
+                ? lang === "vi"
+                  ? "Bạn để lại vài lời chúc cho cô dâu & chú rể nhé."
+                  : "Please leave a few words for the bride and groom."
+                : lang === "vi"
+                  ? "Rất tiếc vì bạn không thể đến. Bạn để lại vài lời chúc cho cô dâu & chú rể nhé."
+                  : "We are sorry you cannot make it. Please leave a few words for the bride and groom."}
+            </p>
+          </div>
+        )}
 
         {/* Guestbook Form */}
         <Reveal className="mt-12 rounded-xl border border-maroon/20 bg-cream-deep/70 p-6 sm:p-8 shadow-2xs">
@@ -196,7 +245,7 @@ export function Guestbook() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder={lang === "vi" ? "Nhập tên hoặc biệt danh..." : "Your name..."}
-                  className="mt-2 w-full rounded-md border border-[#2d081d]/20 bg-white/90 px-4 py-2.5 text-sm text-[#3d271d] placeholder:text-[#3d271d]/40 focus:border-[#451020] focus:outline-none focus:ring-1 focus:ring-[#451020]"
+                  className="mt-2 w-full rounded-md border border-[#2d081d]/20 bg-white/90 px-4 py-2.5 text-base sm:text-sm text-[#3d271d] placeholder:text-[#3d271d]/40 focus:border-[#451020] focus:outline-none focus:ring-1 focus:ring-[#451020]"
                 />
               </div>
 
@@ -250,7 +299,7 @@ export function Guestbook() {
                     ? "Gửi lời chúc trăm năm hạnh phúc đến cặp đôi..."
                     : "Write your heartfelt wishes for the couple..."
                 }
-                className="mt-2 w-full resize-none rounded-md border border-[#2d081d]/20 bg-white/90 px-4 py-2.5 text-sm text-[#3d271d] placeholder:text-[#3d271d]/40 focus:border-[#451020] focus:outline-none focus:ring-1 focus:ring-[#451020]"
+                className="mt-2 w-full resize-none rounded-md border border-[#2d081d]/20 bg-white/90 px-4 py-2.5 text-base sm:text-sm text-[#3d271d] placeholder:text-[#3d271d]/40 focus:border-[#451020] focus:outline-none focus:ring-1 focus:ring-[#451020]"
               />
             </div>
 
@@ -274,6 +323,20 @@ export function Guestbook() {
             </div>
           </form>
         </Reveal>
+
+        {confirmedGuest && (
+          <div className="mt-6 space-y-3 rounded-xl border border-maroon/20 bg-cream-deep/70 p-5 text-center">
+            <p className="text-sm text-ink-muted">
+              {lang === "vi"
+                ? "Bạn muốn báo thêm cho gia đình? Nhắn Zalo cho hai mẹ:"
+                : "Anything to tell the families? Message the mothers on Zalo:"}
+            </p>
+            <div className="mx-auto grid max-w-lg grid-cols-1 gap-2 sm:grid-cols-2">
+              <ZaloButton person="groomMother" className="w-full px-4 sm:py-2.5" />
+              <ZaloButton person="brideMother" className="w-full px-4 sm:py-2.5" />
+            </div>
+          </div>
+        )}
 
         {/* Message List */}
         {!loading && messages.length > 0 && (

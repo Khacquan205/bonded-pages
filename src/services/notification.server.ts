@@ -31,7 +31,7 @@ function buildMessageText(data: RsvpNotificationPayload): string {
     `👤 Khách mời: ${data.name}`,
     `✨ Trạng thái: ${attendanceStatus}`,
     `🌸 Phía khách: ${sideName}`,
-    data.note ? `💌 Lời nhắn: "${data.note}"` : `💌 Lời nhắn: (Không có)`,
+    ...(data.note ? [`💌 Lời nhắn: "${data.note}"`] : []),
     `⏰ Thời gian: ${timeString}`,
   ].join("\n");
 }
