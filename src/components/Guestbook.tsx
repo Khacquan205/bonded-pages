@@ -5,6 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useLanguage } from "@/context/LanguageContext";
 import { wedding } from "@/config/wedding";
 import { onRsvpConfirmed, type RsvpConfirmedDetail } from "@/lib/rsvp-event";
+import { glideTo } from "@/lib/smooth-scroll";
 import { cn } from "@/lib/utils";
 import { Reveal } from "./Reveal";
 import { SectionHeading } from "./SectionHeading";
@@ -23,9 +24,11 @@ interface MessageItem {
 const COOLDOWN_KEY = "wedding_guestbook_cooldown";
 const COOLDOWN_SECONDS = 60;
 
-// Wait until the RSVP form has fully closed: on iOS the sheet puts the page back where it was
-// while closing, which would cancel an earlier scroll.
-const RSVP_CLOSE_MS = 650;
+// Let the RSVP form finish closing before scrolling (the sheet locks and restores the page
+// position on iOS), but never wait longer than this.
+const MAX_CLOSE_WAIT_MS = 900;
+// Time for the phone keyboard to slide away after sending a wish.
+const KEYBOARD_CLOSE_MS = 350;
 
 /** "NGUYỄN  Hồng Long" -> "nguyen hong long", so one guest typed two ways still matches. */
 const nameKey = (name: string) =>
@@ -72,6 +75,18 @@ export function Guestbook() {
   const content = useRef<HTMLDivElement>(null);
   const thanks = useRef<HTMLDivElement>(null);
 
+  // Wish this guest has just sent, to scroll to and highlight
+  const [sentId, setSentId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!sentId) return;
+    const timer = window.setTimeout(
+      () => glideTo(() => document.getElementById(`wish-${sentId}`), { block: "center" }),
+      KEYBOARD_CLOSE_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [sentId]);
+
   // After the RSVP form: fill in what the guest already told us and bring them here.
   useEffect(() => {
     let timer = 0;
@@ -80,10 +95,17 @@ export function Guestbook() {
       setName(detail.name);
       setSide(detail.side);
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
+      const closingSince = Date.now();
+      const scrollOnceClosed = () => {
+        const closing = document.querySelector('[role="dialog"]');
+        if (closing && Date.now() - closingSince < MAX_CLOSE_WAIT_MS) {
+          timer = window.setTimeout(scrollOnceClosed, 30);
+          return;
+        }
         thanks.current?.focus({ preventScroll: true });
-        content.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-      }, RSVP_CLOSE_MS);
+        glideTo(() => content.current);
+      };
+      timer = window.setTimeout(scrollOnceClosed, 120);
     });
     return () => {
       window.clearTimeout(timer);
@@ -202,6 +224,8 @@ export function Guestbook() {
             };
 
         setMessages((prev) => [insertedItem, ...prev]);
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        setSentId(insertedItem.id);
         setName("");
         setMessage("");
         setSide("both");
@@ -233,7 +257,7 @@ export function Guestbook() {
 
   return (
     <section id="guestbook" className="bg-cream px-6 py-20 sm:py-28 scroll-mt-16">
-      <div ref={content} className="mx-auto max-w-4xl scroll-mt-6">
+      <div ref={content} className="mx-auto max-w-4xl">
         <SectionHeading
           title={lang === "vi" ? "Sổ lưu bút chúc phúc" : "Words of Love"}
           desc={
@@ -388,7 +412,11 @@ export function Guestbook() {
               {messages.slice(0, visibleCount).map((item) => (
                 <Reveal
                   key={item.id}
-                  className="flex flex-col justify-between rounded-lg border border-[#2d081d]/15 bg-white/90 p-5 shadow-xs transition-colors hover:border-[#451020]/35"
+                  id={`wish-${item.id}`}
+                  className={cn(
+                    "flex flex-col justify-between rounded-lg border border-[#2d081d]/15 bg-white/90 p-5 shadow-xs transition-colors hover:border-[#451020]/35",
+                    item.id === sentId && "wish-sent",
+                  )}
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">

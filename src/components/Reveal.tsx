@@ -11,10 +11,12 @@ export function Reveal({
   children,
   delay = 0,
   className,
+  id,
 }: {
   children: ReactNode;
   delay?: number;
   className?: string;
+  id?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState(false);
@@ -48,6 +50,7 @@ export function Reveal({
   return (
     <div
       ref={ref}
+      id={id}
       className={cn(className, shown ? "translate-y-0 opacity-100" : "translate-y-5 opacity-0")}
       style={{
         // Inline so a `transition-*` utility in className can't cancel the reveal; keeps border hovers.

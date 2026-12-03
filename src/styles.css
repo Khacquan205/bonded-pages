@@ -197,10 +197,6 @@
 
 
 @layer base {
-  html {
-    scroll-behavior: smooth;
-  }
-
   * {
     border-color: var(--color-border);
   }
@@ -242,4 +238,19 @@
     animation-duration: 0.001ms !important;
     transition-duration: 0.001ms !important;
   }
+}
+
+/* Soft glow on the wish a guest has just sent, timed for when the page reaches it. */
+@keyframes wish-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(69 16 32 / 0);
+  }
+  25%,
+  65% {
+    box-shadow: 0 0 0 3px rgb(69 16 32 / 0.45), 0 8px 26px rgb(69 16 32 / 0.2);
+  }
+}
+.wish-sent {
+  animation: wish-glow 3.2s ease-in-out 0.9s;
 }
