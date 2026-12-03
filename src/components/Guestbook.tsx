@@ -27,6 +27,33 @@ const COOLDOWN_SECONDS = 60;
 // while closing, which would cancel an earlier scroll.
 const RSVP_CLOSE_MS = 650;
 
+/** "NGUYỄN  Hồng Long" -> "nguyen hong long", so one guest typed two ways still matches. */
+const nameKey = (name: string) =>
+  name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/gi, "d")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+/**
+ * Adds the wishes guests left in the RSVP form (it used to have a note field) to the guestbook.
+ * A guest who already wrote in the guestbook, or sent the form twice, is only shown once.
+ */
+function mergeRsvpNotes(messages: MessageItem[], notes: MessageItem[]) {
+  const seen = new Set(messages.map((m) => nameKey(m.name)));
+  const extra = notes.filter((n) => {
+    const key = nameKey(n.name);
+    if (!n.message.trim() || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return [...messages, ...extra].sort(
+    (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
+  );
+}
+
 export function Guestbook() {
   const { lang } = useLanguage();
   const [messages, setMessages] = useState<MessageItem[]>([]);
@@ -68,16 +95,32 @@ export function Guestbook() {
   useEffect(() => {
     async function fetchMessages() {
       try {
-        const { data, error } = await supabase
-          .from("guestbook_messages")
-          .select("*")
-          .order("created_at", { ascending: false });
+        const [guestbook, rsvps] = await Promise.all([
+          supabase
+            .from("guestbook_messages")
+            .select("*")
+            .order("created_at", { ascending: false }),
+          supabase
+            .from("rsvps")
+            .select("id, name, note, side, created_at")
+            .not("note", "is", null)
+            .order("created_at", { ascending: false }),
+        ]);
 
-        if (error) {
-          console.error("Error fetching guestbook messages:", error);
-        } else if (data) {
-          setMessages(data as MessageItem[]);
+        if (guestbook.error) {
+          console.error("Error fetching guestbook messages:", guestbook.error);
         }
+        if (rsvps.error) {
+          console.error("Error fetching RSVP notes:", rsvps.error);
+        }
+        const notes = (rsvps.data ?? []).map((r) => ({
+          id: `rsvp-${r.id}`,
+          name: r.name,
+          message: r.note ?? "",
+          side: r.side,
+          created_at: r.created_at,
+        }));
+        setMessages(mergeRsvpNotes((guestbook.data ?? []) as MessageItem[], notes));
       } catch (err) {
         console.error("Error fetching guestbook:", err);
       } finally {
